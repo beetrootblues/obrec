@@ -1,0 +1,3 @@
+# Runtime deps for obrec. Pinned; all public market data, no auth SDKs.
+websockets==12.0
+aiohttp==3.9.5
