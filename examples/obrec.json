@@ -1,0 +1,11 @@
+{
+  "fees": {
+    "maker_bps": 1.0,
+    "taker_bps": 3.0,
+    "poly_rate": 0.04
+  },
+  "params": {
+    "size": 0.01,
+    "improve_ticks": 0
+  }
+}

@@ -57,6 +57,9 @@ Requires Python 3.10+. Two runtime dependencies, pinned in
 ## Quickstart
 
 ```bash
+# 0. No network, no credentials: the deterministic synthetic feed (tests, demos)
+obrec record --venue synth --symbol TEST --duration 5 --depth 20 --out data
+
 # 1. Record 60 seconds of Hyperliquid BTC perp (20 levels, WS snapshot feed)
 obrec record --venue hyperliquid --symbol BTC --depth 20 --duration 60 --out data
 
@@ -362,16 +365,29 @@ filled-in template.
 ## Tests and smoke
 
 ```bash
-make test      # 68 unit tests, no network
-make smoke     # live 45s recording on 3 venues -> artifacts/smoke/
+make test             # 113 tests: 100 functional + 13 end-to-end CLI, no network
+make test-unit        # functional only
+make test-integration # real subprocesses over the synthetic feed
+make test-report      # run everything and print a Markdown summary
+make test-live        # opt-in: 6 s of real Hyperliquid BTC
+make smoke            # live 45s recording on 3 venues -> artifacts/smoke/
 ```
 
-The unit suite covers book apply (including out-of-order updates, duplicates,
-stale updates, gap detection and snapshot resync), the fill model (queue
-consumption, trade-through, wrong-side prints, partial fills, taker walks,
-the touch-fill counterfactual), storage roundtrip, rotation, resume and torn-tail
-recovery, the Polymarket fee formula, venue message parsers, and end-to-end
-backtests including the one-sided-position mid-mark illusion.
+The functional suite covers book apply (out-of-order updates, duplicates, stale
+updates, gap detection, snapshot resync), the fill model (queue consumption,
+trade-through, wrong-side prints, partial fills, taker walks, the touch-fill
+counterfactual), storage roundtrip, rotation, resume, torn-tail recovery and
+repair, the Polymarket fee formula, venue message parsers, config precedence,
+audit aggregation, funding accrual, and the backtest invariants including the
+one-sided-position mid-mark illusion.
+
+The integration suite drives `python -m obrec` as a user would: record → list →
+verify → analyse → backtest → audit, plus torn-tail repair, resume into a used
+directory, config-driven fees, exit codes, and the shipped worked example. It
+uses the **`synth` venue**, a seeded local book with sequence numbers, trade
+prints and a funding rate — so the whole pipeline is exercised without a socket.
+[TEST_REPORT.md](TEST_REPORT.md) has the per-file breakdown and the list of
+bugs these tests found.
 
 The smoke test hits real endpoints and writes real numbers to
 `artifacts/smoke/`. The results of the last run, including what did not work,
@@ -389,14 +405,17 @@ obrec record   --venue --symbol [--depth 50] [--duration 60]
                [--summary-json PATH] [--quiet]
 obrec analyse  --path PATH [--depth 50] [--bands 5,10,25,50,100]
                [--top-levels 5] [--maker-fee-bps N] [--taker-fee-bps N]
-               [--poly-fee-rate R] [--json PATH]
+               [--poly-fee-rate R] [--config FILE] [--json PATH]
 obrec backtest --path PATH [--strategy complete-set|passive-mm] [--size N]
                [--improve-ticks 0] [--edge-floor 0.002]
                [--max-inventory 5] [--max-sets 50]
                [--evidence trades|trades-or-depletion] [--queue-share 0.0]
-               [--maker-fee-bps N] [--taker-fee-bps N] [--poly-fee-rate R]
+               [--funding-interval 0|8h] [--maker-fee-bps N]
+               [--taker-fee-bps N] [--poly-fee-rate R] [--config FILE]
                [--depth 50] [--params k=v,...] [--json PATH]
-obrec venues | list | verify
+obrec venues | list | verify [--repair] | audit [--json PATH]
+
+# exit codes: verify/audit 0 = clean, 1 = torn tail, 2 = nothing found
 ```
 
 ---

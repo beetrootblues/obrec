@@ -24,3 +24,6 @@ include = ["obrec*"]
 testpaths = ["tests"]
 addopts = "-q"
 filterwarnings = ["ignore::DeprecationWarning"]
+markers = [
+    "live: hits real venue endpoints; skipped unless OBREC_LIVE=1",
+]

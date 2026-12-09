@@ -43,6 +43,7 @@ class Portfolio:
         self.realised: float = 0.0
         self.positions: dict[str, Position] = {}
         self.turnover: float = 0.0
+        self.funding_paid: float = 0.0
 
     def apply(self, f: Fill) -> None:
         signed = f.size if f.side == "buy" else -f.size
@@ -67,6 +68,11 @@ class Portfolio:
                 pos.avg = 0.0
             elif (pos.qty > 0) != (direction > 0):
                 pos.avg = f.price     # flipped through zero
+
+    def apply_funding(self, cost: float) -> None:
+        """Book one funding payment. Positive cost = paid, negative = received."""
+        self.cash -= cost
+        self.funding_paid += cost
 
     def merge_complete_sets(self, yes: str, no: str) -> float:
         """Redeem min(yes, no) complete sets for $1.00 each."""
@@ -342,6 +348,28 @@ class Context:
         self.fills: list[Fill] = []
         self.gap_cancels = 0
 
+    def accrue_funding(self, rates: dict[str, float]) -> bool:
+        """Charge one funding period on every open position.
+
+        A rate is the fraction of notional paid by longs per period, so a
+        long pays ``qty * reference_price * rate`` and a short receives it.
+        The reference price is the current mid when the book has one (the
+        honest mark for a perp) and the average entry price otherwise.
+        """
+        charged = False
+        for sym, pos in self.portfolio.positions.items():
+            if abs(pos.qty) < 1e-12:
+                continue
+            rate = rates.get(sym)
+            if rate is None:
+                continue
+            book = self.books.get(sym)
+            ref = book.mid if book is not None and book.mid is not None else pos.avg
+            cost = pos.qty * ref * rate
+            self.portfolio.apply_funding(cost)
+            charged = charged or abs(cost) > 0
+        return charged
+
     def place(self, symbol, side, price, size, ts_ms) -> Order:
         return self.model.place(symbol, side, price, size, ts_ms, self.books[symbol])
 
@@ -395,6 +423,9 @@ class BacktestResult:
     max_drawdown: float
     unresolved_markouts: int
     fee_description: str
+    funding_paid: float
+    funding_events: int
+    funding_interval_s: float
     data_quality: dict
     extra: dict = field(default_factory=dict)
 
@@ -413,6 +444,7 @@ def run_backtest(
     queue_share: float = 0.0,
     markouts: tuple[float, ...] = (1.0, 10.0, 60.0),
     symbols: list[str] | None = None,
+    funding_interval_s: float = 0.0,
 ) -> BacktestResult:
     from .replay import build_sources, read_meta
 
@@ -448,10 +480,27 @@ def run_backtest(
     equity_peak = 0.0
     max_dd = 0.0
 
+    # Funding is off unless asked for: charging a period the data cannot
+    # justify is exactly the kind of invention this tool exists to avoid.
+    funding_ms = max(0, int(round(funding_interval_s * 1000)))
+    next_funding: int | None = None
+    funding_rates: dict[str, float] = {}
+    funding_events = 0
+
     for ev in replayer.events():
         if first_ts is None:
             first_ts = ev.ts_ms
         last_ts = ev.ts_ms
+
+        if ev.funding is not None:
+            funding_rates[ev.symbol] = float(ev.funding)
+        if funding_ms and ev.kind in ("book", "trade"):
+            if next_funding is None and first_ts is not None:
+                next_funding = first_ts + funding_ms
+            while next_funding is not None and ev.ts_ms >= next_funding:
+                if ctx.accrue_funding(funding_rates):
+                    funding_events += 1
+                next_funding += funding_ms
 
         if ev.kind == "gap":
             ctx.model.cancel_all(ev.symbol, ev.ts_ms)
@@ -516,6 +565,9 @@ def run_backtest(
         max_drawdown=max_dd,
         unresolved_markouts=unresolved,
         fee_description=fees.describe(),
+        funding_paid=ctx.portfolio.funding_paid,
+        funding_events=funding_events,
+        funding_interval_s=funding_interval_s,
         data_quality=replayer.stats.__dict__,
     )
 
@@ -632,6 +684,12 @@ def render(result: BacktestResult) -> str:
     add("  PnL  -----------------------------------------------------------------")
     add(f"    cash                     {p.cash:>16,.6f}")
     add(f"    fees paid                {p.fees_paid:>16,.6f}")
+    if result.funding_interval_s > 0:
+        add(f"    funding charged          {p.funding_paid:>16,.6f}"
+            f"   ({result.funding_events} period(s) at the recorded rate)")
+    else:
+        add("    funding charged          not modelled"
+            " (--funding-interval 8h to charge it)")
     add(f"    realised (closed/merged) {p.realised:>16,.6f}")
     add("")
     add(f"    REALISABLE EQUITY        {result.equity_realisable:>16,.6f}"
@@ -673,7 +731,9 @@ def render(result: BacktestResult) -> str:
     add("    * a sequence gap cancels all quotes until a fresh snapshot;")
     add("    * open positions are valued at the bid you could sell into (or the")
     add("      ask you would pay to cover), never at mid;")
-    add("    * fees are charged on every fill, maker and taker separately.")
+    add("    * fees are charged on every fill, maker and taker separately;")
+    add("    * funding is charged only when --funding-interval is given, at the")
+    add("      last recorded rate, and is otherwise labelled as unmodelled.")
     add("=" * 78)
     add("")
     return "\n".join(L)

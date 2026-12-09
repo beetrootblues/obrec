@@ -7,12 +7,14 @@ from .binance import BinanceFeed
 from .hyperliquid import HyperliquidFeed
 from .okx import OkxFeed
 from .polymarket import PolymarketFeed, resolve_market
+from .synth import SynthFeed
 
 FEEDS: dict[str, type[Feed]] = {
     "hyperliquid": HyperliquidFeed,
     "binance": BinanceFeed,
     "okx": OkxFeed,
     "polymarket": PolymarketFeed,
+    "synth": SynthFeed,
 }
 
 #: One-line description used by ``obrec venues`` and the README generator.
@@ -48,6 +50,14 @@ VENUE_INFO = {
         "trade_prints": "yes (last_trade_price; sparse)",
         "funding": "no",
         "endpoint": "wss://ws-subscriptions-clob.polymarket.com/ws/market",
+    },
+    "synth": {
+        "transport": "locally generated book (no socket, no network)",
+        "sequence": "monotonic seq / prev_seq (hard continuity, by construction)",
+        "depth": "whatever --depth asks for",
+        "trade_prints": "yes (generated at the touch)",
+        "funding": "yes (fixed synthetic rate)",
+        "endpoint": "none - deterministic fixture feed for tests and demos",
     },
 }
 

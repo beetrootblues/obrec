@@ -1,9 +1,10 @@
 # obrec — build report
 
-**Status:** complete and working. Four venue feeds live against real public
-endpoints, 68 unit tests passing, live smoke on three venues captured below
-with real numbers, worked complete-set example including the mark-to-mid
-illusion.
+**Status:** complete and working. Four real venue feeds live against real public
+endpoints, 113 tests passing (100 functional + 13 end-to-end CLI, 1 opt-in live
+test skipped), live smoke on three venues captured below with real numbers,
+worked complete-set example including the mark-to-mid illusion. The test
+breakdown is in [TEST_REPORT.md](TEST_REPORT.md).
 
 Nothing in this report is estimated. Every number under "Live smoke" comes from
 `artifacts/smoke/` produced by `make smoke` on 2026-12-08; every number under
@@ -16,7 +17,7 @@ synthetic.
 
 ```
 obrec/                   the package
-  cli.py                 argparse entry point: record | analyse | backtest | venues | list | verify
+  cli.py                 argparse entry point: record | analyse | backtest | audit | venues | list | verify
   models.py              record schema, level normalisation, sort order
   book.py                OrderBook + BookSync (sequence gaps, out-of-order buffering, resync)
   storage.py             append-only JSONL.gz partitions, rotation, crash recovery, manifests
@@ -338,7 +339,7 @@ at the bid you would have to cross to get out.
 
 ```
 $ make test
-68 passed
+113 passed, 1 skipped
 ```
 
 | area | what is covered |
@@ -350,6 +351,11 @@ $ make test
 | `test_backtest.py` (6) | both legs merge to $1.00, **one-sided fill mid-mark illusion asserts $0.50 of fake profit**, no fill when the queue is never consumed, no quotes without edge, markouts resolved/unresolved, passive-mm fees |
 | `test_analyse.py` (5) | complete-set check, fee accounting, spread/depth per symbol, trade-flow attribution, render |
 | `test_venues.py` (13) | Hyperliquid l2Book/trades/subscription/cap, OKX snapshot/update/pong/trades, Polymarket book/price_change/last_trade_price/tick_change/bare-object, Binance symbol normalisation/URL/trade side |
+| `test_synth.py` (11) | deterministic seeded book, uncrossed snapshots, contiguous `seq`, deltas carry only changed levels, trade prints at the touch, funding stamped, replay rebuilds exactly the feed's own book |
+| `test_config.py` (10) | config JSON validation, unknown top-level and fee keys reported, precedence CLI > config > venue default, param merge |
+| `test_funding.py` (5) | long pays / short receives, off by default, accrual at the recorded rate, zero rate, equity reconciliation |
+| `test_audit.py` (7) | clean data, torn tail flagged with earlier records intact, unverified deltas, sequence breaks, a hole that poisons the symbol, missing meta |
+| `tests/integration/test_cli.py` (13+1 skipped) | record → list → verify → analyse → backtest → audit in real subprocesses, torn-tail repair, resume, config fees, exit codes, the worked example's mid-mark illusion, opt-in live Hyperliquid |
 
 The one that matters most, `test_one_sided_fill_mid_mark_is_a_lie`, asserts:
 

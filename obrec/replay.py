@@ -30,6 +30,7 @@ class Event:
     book: OrderBook
     trade: Trade | None = None
     seq: int | None = None
+    funding: float | None = None
 
 
 @dataclass
@@ -124,7 +125,8 @@ class Replayer:
                 if self.ticks.get(sym) is None and not self.forced_tick:
                     self._tick_seen[sym] = [p for p, _ in book.top(20)[0]]
                     self.ticks[sym] = infer_tick(self._tick_seen[sym])
-                yield Event("book", ts, sym, book, seq=rec.get("seq"))
+                yield Event("book", ts, sym, book, seq=rec.get("seq"),
+                            funding=rec.get("funding"))
                 continue
 
             if rtype == TYPE_DELTA:
@@ -149,7 +151,8 @@ class Replayer:
                     continue
                 if self.stale[sym]:
                     continue
-                yield Event("book", ts, sym, book, seq=rec.get("seq"))
+                yield Event("book", ts, sym, book, seq=rec.get("seq"),
+                            funding=rec.get("funding"))
                 continue
 
             # status / heartbeat / unknown

@@ -106,8 +106,9 @@ def iter_records(path: str | os.PathLike) -> Iterator[dict]:
                 except json.JSONDecodeError:
                     # A single bad line should not kill an analysis run.
                     continue
-    except (EOFError, zlib.error, gzip.BadGzipFile, OSError):
-        # Truncated final member: everything already yielded is valid.
+    except (EOFError, zlib.error, gzip.BadGzipFile, OSError, UnicodeDecodeError):
+        # Truncated final member (or a torn member whose bytes decode to
+        # garbage): everything already yielded is valid.
         return
 
 
